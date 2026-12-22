@@ -1,0 +1,10 @@
+[package]
+name = "ae2-kindle"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+ae2-runtime.workspace = true
+ae2-view.workspace = true
+primitive-app.workspace = true

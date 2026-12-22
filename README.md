@@ -2,11 +2,11 @@
 
 A noncommercial fan project for playing the existing Java ME release on PrimitiveOS. The project centers on a Rust Kindle launcher and device integration for a compatible Java ME runtime. The original MIDlet supplies the game screens, menus, and gameplay.
 
-[Upstream checkouts](docs/sources.md) · [Requirements](docs/requirements.md) · [Technical design](docs/design.md) · [Roadmap](docs/roadmap.md)
+[Install](INSTALL.md) · [Upstream checkouts](docs/sources.md) · [Requirements](docs/requirements.md) · [Technical design](docs/design.md) · [Roadmap](docs/roadmap.md) · [Parity validation](docs/parity.md)
 
 ## Current status
 
-The nine public upstream repositories are local checkouts under `upstream/`. The reference build is the English 240 × 320 Java ME release, `games-download/Java/AE2-en.jar`. Runtime validation starts with desktop and then targets Kindle Oasis 3 with Primitive Launcher and ARMHF.
+The reference build is the English 240 × 320 Java ME release, `upstream/games-download/Java/AE2-en.jar`. The desktop Rust driver has booted the original MIDlet through pinned FreeJ2ME and reached the original campaign. The local ARMHF package passed the host Store fixture. Physical Kindle Oasis 3 validation remains pending. [Test evidence](docs/parity.md)
 
 ## Local checkouts
 

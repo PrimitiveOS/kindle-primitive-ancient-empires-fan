@@ -1,0 +1,25 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/ae2-runtime",
+    "crates/ae2-view",
+    "crates/ae2-reference",
+    "crates/ae2-kindle",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "PolyForm-Noncommercial-1.0.0"
+
+[workspace.dependencies]
+ae2-runtime = { path = "crates/ae2-runtime" }
+ae2-view = { path = "crates/ae2-view" }
+primitive-app = { path = "../doannt-kindle-tools/crates/primitive-app" }
+primitive-ui = { path = "../doannt-kindle-tools/crates/primitive-ui" }
+libc = "0.2"
+sha2 = "0.11"
+
+[profile.release]
+lto = true
+codegen-units = 1
