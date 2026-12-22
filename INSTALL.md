@@ -14,10 +14,10 @@ mkdir -p build
 stage=$(mktemp -d build/armhf-stage.XXXXXX)
 sh scripts/stage.sh armhf "$stage"
 python3 -I ../doannt-kindle-build/scripts/package.py \
-  --id primitive-ancient-empires-fan --dir ancient-empires-fan --version 0.1.0 \
+  --id primitive-ancient-empires-fan --dir ancient-empires-fan --version 0.1.1 \
   --arch armhf --firmware-min 5.18.2 --stage "$stage" \
   --license LICENSE --install INSTALL.md --out dist
-(cd dist && shasum -a 256 -c primitive-ancient-empires-fan-0.1.0-armhf.zip.sha256)
+(cd dist && shasum -a 256 -c primitive-ancient-empires-fan-0.1.1-armhf.zip.sha256)
 ```
 
 ## Prepare the game and runtime
@@ -54,7 +54,7 @@ printf '%s  %s\n' \
 
 Use the directional pad and **OK** to navigate and confirm. The two soft-key controls invoke the actions shown on the original game screen. Toggle the full phone keypad to use number keys. The physical page buttons send the original Left and Right key actions. **Done** returns to Launcher.
 
-For parity evidence, place an empty `capture-frames` file in `ancient-empires-fan/` before launch. Use **Capture** to write the unscaled RGB guest frame to `ancient-empires-fan/capture.ppm`. Save each capture separately before taking another. Record the package checksum, device model, firmware, and Launcher version when running the matrix. [Desktop and Kindle parity matrix](docs/parity.md)
+For parity evidence, place an empty `capture-frames` file in `ancient-empires-fan/` before launch. Each tap on **Capture** writes a new numbered, unscaled RGB guest frame to `ancient-empires-fan/captures/`. Record checkpoint filenames while testing. Copy the folder after returning to Launcher and mounting Kindle storage. Record the package checksum, device model, firmware, and Launcher version when running the matrix. [Desktop and Kindle parity matrix](docs/parity.md)
 
 ## Remove or roll back
 

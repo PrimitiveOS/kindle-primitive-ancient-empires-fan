@@ -2,9 +2,9 @@
 
 mod layout;
 
-use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
+use std::{fs, io};
 
 use ae2_runtime::{Event, Frame, Key, Runtime, HEIGHT, WIDTH};
 use layout::{Action, Layout};
@@ -23,15 +23,20 @@ pub struct View {
     guest: Option<GuestImage>,
     failure: Option<String>,
     keypad: bool,
-    capture_path: Option<PathBuf>,
+    capture_directory: Option<PathBuf>,
     notice: Option<String>,
 }
 
 impl View {
-    pub fn new(runtime: Runtime, width: u32, height: u32, capture_path: Option<PathBuf>) -> Self {
+    pub fn new(
+        runtime: Runtime,
+        width: u32,
+        height: u32,
+        capture_directory: Option<PathBuf>,
+    ) -> Self {
         let mut view = Self::empty(width, height);
         view.runtime = Some(runtime);
-        view.capture_path = capture_path;
+        view.capture_directory = capture_directory;
         view
     }
 
@@ -51,7 +56,7 @@ impl View {
             guest: None,
             failure: None,
             keypad: false,
-            capture_path: None,
+            capture_directory: None,
             notice: None,
         }
     }
@@ -123,14 +128,15 @@ impl View {
     }
 
     fn capture(&mut self) -> Change {
-        let (Some(path), Some(guest)) = (&self.capture_path, &self.guest) else {
+        let (Some(directory), Some(guest)) = (&self.capture_directory, &self.guest) else {
             return Change::None;
         };
-        let mut ppm = format!("P6\n{WIDTH} {HEIGHT}\n255\n").into_bytes();
-        ppm.extend_from_slice(&guest.rgb);
-        let message = match primitive_app::save(path, &ppm) {
-            Ok(()) => "Guest frame saved.".into(),
-            Err(error) => format!("Could not save the guest frame. {error}"),
+        let message = match save_guest_capture(directory, &guest.rgb) {
+            Ok(filename) => format!("Saved {filename}"),
+            Err(error) => {
+                let folder = directory.file_name().unwrap_or(directory.as_os_str());
+                format!("Could not save to {}. {error}", folder.to_string_lossy())
+            }
         };
         if self.notice.as_deref() == Some(&message) {
             return Change::None;
@@ -142,7 +148,7 @@ impl View {
     fn draw_controls(&self, canvas: &mut Canvas) {
         for button in self
             .layout
-            .controls(self.keypad, self.capture_path.is_some())
+            .controls(self.keypad, self.capture_directory.is_some())
         {
             canvas.button(button.rect, button.label, false, false);
         }
@@ -216,7 +222,7 @@ impl App for View {
             Input::PageForward => Some(Action::Key(Key::Right)),
             Input::Tap(x, y) => self
                 .layout
-                .controls(self.keypad, self.capture_path.is_some())
+                .controls(self.keypad, self.capture_directory.is_some())
                 .find(|button| button.rect.contains(x, y))
                 .map(|button| button.action),
             _ => None,
@@ -273,6 +279,34 @@ struct GuestImage {
     rgb: Vec<u8>,
     gray: Vec<u8>,
     picture: GrayImage,
+}
+
+fn save_guest_capture(directory: &Path, rgb: &[u8]) -> io::Result<String> {
+    // The active runtime owns the app workspace lock, so only its view writes captures.
+    let number = primitive_app::with_storage(|| {
+        fs::create_dir_all(directory)?;
+        let mut latest = 0;
+        for entry in fs::read_dir(directory)? {
+            let name = entry?.file_name();
+            if let Some(number) = name
+                .to_str()
+                .and_then(|name| name.strip_prefix("capture-"))
+                .and_then(|name| name.strip_suffix(".ppm"))
+                .and_then(|number| number.parse::<u64>().ok())
+            {
+                latest = latest.max(number);
+            }
+        }
+        latest
+            .checked_add(1)
+            .ok_or_else(|| io::Error::other("Capture numbering is exhausted."))
+    })?;
+
+    let filename = format!("capture-{number:04}.ppm");
+    let mut ppm = format!("P6\n{WIDTH} {HEIGHT}\n255\n").into_bytes();
+    ppm.extend_from_slice(rgb);
+    primitive_app::save(&directory.join(&filename), &ppm)?;
+    Ok(filename)
 }
 
 fn to_gray(rgb: &[u8]) -> Vec<u8> {
@@ -382,6 +416,58 @@ mod tests {
     }
 
     #[test]
+    fn captures_are_numbered_and_survive_a_fresh_view() {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let scratch =
+            std::env::temp_dir().join(format!("ae2-captures-{}-{nonce}", std::process::id()));
+        fs::create_dir(&scratch).unwrap();
+        let directory = scratch.join("captures");
+        let mut view = View::empty(1264, 1680);
+        let mut rgb = vec![0; RGB_LENGTH];
+        rgb[0] = 1;
+        view.receive_frame(Frame { rgb: rgb.clone() });
+        let button = view
+            .layout
+            .controls(false, true)
+            .find(|button| button.action == Action::Capture)
+            .unwrap()
+            .rect;
+        let tap = Input::Tap(
+            (button.x + button.w / 2) as f32,
+            (button.y + button.h / 2) as f32,
+        );
+        assert_eq!(view.input(tap), Change::None);
+        view.capture_directory = Some(directory.clone());
+        assert!(!directory.exists());
+
+        for number in 1..=3 {
+            if number == 3 {
+                view = View::empty(1264, 1680);
+                view.capture_directory = Some(directory.clone());
+            }
+            rgb[0] = number;
+            view.receive_frame(Frame { rgb: rgb.clone() });
+            assert_eq!(view.input(tap), Change::Partial);
+            assert_eq!(
+                view.notice.as_deref(),
+                Some(format!("Saved capture-{number:04}.ppm").as_str())
+            );
+        }
+        assert_eq!(fs::read_dir(&directory).unwrap().count(), 3);
+        let header = b"P6\n240 320\n255\n";
+        for number in 1..=3 {
+            let capture = fs::read(directory.join(format!("capture-{number:04}.ppm"))).unwrap();
+            assert_eq!(&capture[..header.len()], header);
+            rgb[0] = number;
+            assert_eq!(&capture[header.len()..], &rgb);
+        }
+        fs::remove_dir_all(scratch).unwrap();
+    }
+
+    #[test]
     #[ignore = "requires the Primitive Launcher fonts in AE2_TEST_FONTS"]
     fn press_feedback_is_visible_and_confined_to_each_control() {
         let fonts = PathBuf::from(std::env::var_os("AE2_TEST_FONTS").expect("font directory"));
@@ -394,7 +480,7 @@ mod tests {
                 pixels
             },
         });
-        view.capture_path = Some(PathBuf::from("unused.ppm"));
+        view.capture_directory = Some(PathBuf::from("unused-captures"));
         for keypad in [false, true] {
             view.keypad = keypad;
             for dark in [false, true] {

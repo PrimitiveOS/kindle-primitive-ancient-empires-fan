@@ -1,6 +1,6 @@
 # Ancient Empires II parity validation
 
-Use the unmodified English 240 × 320 Ancient Empires II MIDlet, version 1.0.2, on desktop and on a physical ARMHF Kindle Oasis 3. The desktop run is the reference for game behavior. Validate the Rust integration against the same artifact, with presentation and lifecycle checks on the actual Kindle panel. All cases below are pending execution. [Reference artifact](sources.md#reference-midlet) · [Requirements](requirements.md)
+Use the unmodified English 240 × 320 Ancient Empires II MIDlet, version 1.0.2, on desktop and on a physical ARMHF Kindle Oasis 3. The desktop run is the reference for game behavior. Validate the Rust integration against the same artifact, with presentation and lifecycle checks on the actual Kindle panel. The physical parts of the cases below remain pending. [Reference artifact](sources.md#reference-midlet) · [Requirements](requirements.md)
 
 ## First desktop runtime check
 
@@ -29,13 +29,39 @@ cargo run --locked -p ae2-reference -- \
   upstream/games-download/Java/AE2-en.jar local/reference-state
 ```
 
-Use `wait MILLISECONDS`, `tap KEY`, `capture PATH`, and `quit`. The keys accepted by `tap` are `up`, `down`, `left`, `right`, `confirm`, `left-soft`, `right-soft`, `0`–`9`, `*`, and `#`. The printed SHA-256 covers RGB bytes in row order. For the device, add an empty `capture-frames` file in the module folder to expose the manual **Capture** control. Copy each `capture.ppm` away before taking another capture. Compare matching PPMs with `cmp`; use an image difference tool at the first differing checkpoint.
+Use `wait MILLISECONDS`, `tap KEY`, `capture PATH`, and `quit`. The keys accepted by `tap` are `up`, `down`, `left`, `right`, `confirm`, `left-soft`, `right-soft`, `0`–`9`, `*`, and `#`. The printed SHA-256 covers RGB bytes in row order. For the device, add an empty `capture-frames` file in the module folder to expose the manual **Capture** control. Each tap adds a numbered PPM in `captures/`. Record the filename with each checkpoint and copy the folder after closing the game.
+
+```sh
+python3 scripts/compare-guest-frames.py local/desktop/title local/kindle/title
+```
+
+Use one PPM file or a directory of up to 16 sampled PPM captures per side. Group only captures from the same game checkpoint. Exit status `0` identifies an exact sampled pair, `1` reports the closest pair and its differing-pixel bounds, and `2` reports invalid input. An exact sampled pair verifies those guest frames. Battle outcome, input, and panel checks need their own evidence.
 
 1. Start in a clean runtime data directory. When starting from an existing save, copy the recorded test save into an isolated data directory for each run. Keep the original test save available for replay.
 2. Capture the desktop sequence first. Record each key press and release and the resulting state at named checkpoints. Use the screens and choices displayed by the original game to fill in the scenario and action sequence.
 3. On Kindle, replay the sequence using the physical and on-screen controls. Record the guest key events delivered by the adapter. Align checkpoints by the same completed action and settled screen. If a transition is time-sensitive, record the relevant timing and repeat it to distinguish behavior differences from capture timing.
 4. At each visual checkpoint, compare the original 240 × 320 guest frames before Kindle scaling, grayscale conversion, overlays, and e-ink scheduling. Export both frames in the same lossless pixel format. Require pixel equality at stable checkpoints. For animated content, capture a repeatable phase or compare the frame sequence. Save the first differing checkpoint and its observed effect.
 5. Observe the physical panel separately. At the same checkpoints, verify aspect ratio, text and marker readability, and access to both soft keys. Record refresh delay, idle refresh count, and ghosting during a repeated input sequence. Use the device measurements to establish presentation thresholds. [Integration design](design.md) · [E-ink guidance](../../.agents/skills/kindle-eink/SKILL.md)
+
+## Headless runtime probe
+
+When the Kindle is available, run the source-only Java probe with the same JRE and app-local state directory the adapter uses. It checks the two logical fonts and the headless AWT APIs used by FreeJ2ME. The staged ARM JRE relies on external fonts, so this exercises more than `java -version`. [Azul font configuration](https://support.azul.com/hc/en-us/articles/360034030692-Using-Fonts-with-OpenJDK-Azul-Zulu-and-Azul-Zing)
+
+Build the Java 8 class on the host and copy it to `ancient-empires-fan/probe/` in Kindle storage. Run the second block in a Kindle terminal or SSH session.
+
+```sh
+mkdir -p local/runtime-probe
+javac --release 8 -d local/runtime-probe scripts/KindleRuntimeProbe.java
+```
+
+```sh
+cd /mnt/us/ancient-empires-fan
+mkdir -p state
+runtime/jre/bin/java -Djava.awt.headless=true -Duser.home="$PWD/state" \
+  -Djava.io.tmpdir="$PWD/state" -cp probe KindleRuntimeProbe
+```
+
+Record the emitted platform, font metrics, and raster checksum. The host probe compiled as Java 8 and produced identical checksums across two macOS runs. Treat a different checksum on Kindle as a diagnostic and compare the actual MIDlet frames before drawing conclusions about game parity.
 
 ## Validation matrix
 
@@ -60,8 +86,8 @@ Mark each case as passed, failed, or pending. A parity claim requires passing th
 | Save and reopen | Used the original **Save Game** action and slot 1, stopped the JVM, relaunched the Rust driver over the same workspace, and used **Load Game**. Slot 1 showed `Temple Raiders`, turn 3. The map reopened with the same visible positions and 60 gold. The RMS save SHA-256 stayed `065e74ed632144bd3a9febc953c80f7b66ff9c0cb9322c8b9d6e37e91e0fb16f`. |
 | Desktop frame comparison | The independent FreeJ2ME smoke driver and the Rust driver showed the same title view and gameplay checkpoints. Independently timed RGB captures differed by 78 selected-icon pixels on the title screen, 209 pixels after the first move, and 1,275 pixels after ending the turn. Exact RGB comparison still needs aligned animation phases. Captures are in the local `local/desktop-evidence/` directory. |
 | Build inputs | FreeJ2ME `eb4ac87e9a0b212ba701691eb67ee4892b2b1173`, built JAR SHA-256 `43e80ea5be578278508c44b5d2bf30ea3fe6d1682fbd343bfe427611afd9f886`. Primitive Tools `67db0b5cb7d9affc36b72734dbd977f301abb8a2`. Shared packager `ac89b54e0f3248318babba26b3af838e0e918d2d`. |
-| Adapter ZIP | `primitive-ancient-empires-fan-0.1.0-armhf.zip`, SHA-256 `f4691387353b83463a4a5df9d49689e589de39d4139faf7ed816b597a0ac3f92`, verified manifest and static ARMv7 hard-float executable. |
-| Store fixture | Installed the real candidate, rejected a corrupted synthetic update, installed the valid fixture update, and removed it. User-supplied game, runtime and save placeholders and a separate document remained present. |
+| Adapter ZIP | `primitive-ancient-empires-fan-0.1.1-armhf.zip`, SHA-256 `dd0843719ec5cd03ffd8c16eba36737a5e4c30fe7dd20a72e54a7a331f35dac4`, verified manifest and static ARMv7 hard-float executable. The earlier `0.1.0` ZIP remains available for update testing. |
+| Store fixture | Installed the real `0.1.0` package, rejected a corrupted `0.1.1`, installed the verified `0.1.1`, and removed it. User-supplied game, runtime, save and capture placeholders and a separate document remained present. A fresh `0.1.1` install and removal also passed. |
 | JVM candidate | Checked the Azul Zulu 8u514 archive against the vendor hash. Its included `jre/bin/java` is hard-float ARM ELF32 with `/lib/ld-linux-armhf.so.3` as its interpreter. |
 | Hardware | Physical Oasis 3 was unavailable for the test session. Device behavior and paired frame checks are pending. |
 
@@ -74,4 +100,22 @@ Startup testing found that FreeJ2ME needs an app-local Java home and temp direct
 3. Advance the next dialog, move the cursor down to an empty tile, and open the map menu with the left soft key. Choose **End Turn** and wait for the CPU turn to finish.
 4. Open the map menu again, select **Save Game**, and confirm slot 1. Exit the reference driver, relaunch it over the same state directory, and select **Play**, **Load Game**, and slot 1.
 
-The desktop check covers movement, turn progression, and save and resume. A representative attack sequence and all physical-Kindle comparisons remain pending.
+The desktop check covers movement, turn progression, and save and resume. All physical-Kindle comparisons remain pending.
+
+### Desktop combat replay
+
+Both runs loaded `Temple Raiders`, slot 2, turn 5, with 120 gold. The local RMS fixture is `local/desktop-evidence/combat/pre-attack.rms` with SHA-256 `3ab450b341b92eebf8c65df28add60fdc085cdf1d17f0f9a9cb70cbad85ecc2f`. Both used the same original JAR, pinned FreeJ2ME JAR and host JVM recorded above. Run A used the `0.1.0` reference driver. Run B used the `0.1.1` driver with the same runtime transport code.
+
+1. Load slot 2 and capture the map with the cursor one square below the blue king.
+2. Tap **Up**, **Left soft**, then **Right**. Confirm the move one tile east beside the lower red skeleton. Capture the **Attack** command.
+3. Confirm once to open targeting. Capture the guest HUD with blue attack range 55–65 and red attack range 40–50.
+4. Confirm the attack. Capture the battle transition and wait for the map and completed-move tutorial to return. Sample the settled guest frame several times before dismissing the tutorial.
+
+| Checkpoint | Observation |
+| --- | --- |
+| Targeting | Both runs reached the same attack command and weapon ranges. The lower red skeleton was the target. |
+| Battle | Both opened with 100 HP on each side. In run B, the first damage readout showed blue at 100 HP and red at 45 HP before retaliation. |
+| Settled map | Both combatants survived, the blue king stood on the same tile and displayed as spent, and the same tutorial appeared. The king's map health was 83 in run A and 91 in run B. |
+| Raw RGB comparison | The 12 frames in run A matched each other, as did the 8 frames in run B. The closest cross-run pair differed at 933 of 76,800 pixels within `(37, 168)`–`(129, 259)`, including the visible health difference. |
+
+The files under `local/desktop-evidence/combat/run-a/` and `run-b/` retain both outcomes. On Kindle, replay from the same save and compare the action, combatants, outcome state, and raw frames. Record any health variation against the observed desktop outcomes before interpreting a raster mismatch.

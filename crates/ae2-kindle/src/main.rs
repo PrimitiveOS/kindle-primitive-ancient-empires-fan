@@ -21,11 +21,11 @@ fn open(directory: &Path) -> Result<View, String> {
     verify_reference_midlet(&game).map_err(|error| format!("Check game/AE2-en.jar. {error}"))?;
     let runtime = Runtime::start(&java, &emulator, &state, &game)
         .map_err(|error| format!("Java ME startup failed. {error}"))?;
-    let capture_path = directory
+    let captures = directory
         .join("capture-frames")
         .is_file()
-        .then(|| directory.join("capture.ppm"));
-    Ok(View::new(runtime, WIDTH, HEIGHT, capture_path))
+        .then(|| directory.join("captures"));
+    Ok(View::new(runtime, WIDTH, HEIGHT, captures))
 }
 
 fn main() -> Result<(), String> {
