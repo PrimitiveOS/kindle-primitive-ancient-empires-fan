@@ -349,10 +349,10 @@ struct Pipes<'a> {
 }
 
 impl Pipes<'_> {
-    fn write_all(&mut self, mut bytes: &[u8], deadline: Instant) -> io::Result<()> {
+    fn write_all(&mut self, mut bytes: &[u8], budget: &mut Duration) -> io::Result<()> {
         let fd = self.stdin.as_raw_fd();
         while !bytes.is_empty() {
-            let count = pipe_io(fd, libc::POLLOUT, deadline, self.stop, || {
+            let count = pipe_io(fd, libc::POLLOUT, budget, self.stop, || {
                 self.stdin.write(bytes)
             })?;
             if count == 0 {
@@ -363,10 +363,10 @@ impl Pipes<'_> {
         Ok(())
     }
 
-    fn read_exact(&mut self, mut bytes: &mut [u8], deadline: Instant) -> io::Result<()> {
+    fn read_exact(&mut self, mut bytes: &mut [u8], budget: &mut Duration) -> io::Result<()> {
         let fd = self.stdout.get_ref().as_raw_fd();
         while !bytes.is_empty() {
-            let count = pipe_io(fd, libc::POLLIN, deadline, self.stop, || {
+            let count = pipe_io(fd, libc::POLLIN, budget, self.stop, || {
                 self.stdout.read(bytes)
             })?;
             if count == 0 {
@@ -380,11 +380,11 @@ impl Pipes<'_> {
         Ok(())
     }
 
-    fn find_marker(&mut self, marker: &[u8], deadline: Instant) -> io::Result<()> {
+    fn find_marker(&mut self, marker: &[u8], budget: &mut Duration) -> io::Result<()> {
         let mut matched = 0;
         for _ in 0..MAX_FRONTEND_LOG_BYTES {
             let mut byte = [0];
-            self.read_exact(&mut byte, deadline)?;
+            self.read_exact(&mut byte, budget)?;
             if byte[0] == marker[matched] {
                 matched += 1;
                 if matched == marker.len() {
@@ -414,13 +414,13 @@ impl Pipes<'_> {
     }
 
     fn clean_midlet_exit(&mut self, child: &mut Child) -> bool {
-        let deadline = Instant::now() + EXIT_TIMEOUT;
+        let mut budget = EXIT_TIMEOUT;
         for _ in 0..MAX_FRONTEND_LOG_BYTES {
             if self.destroyed_notice {
                 break;
             }
             let mut byte = [0];
-            if self.read_exact(&mut byte, deadline).is_err() {
+            if self.read_exact(&mut byte, &mut budget).is_err() {
                 break;
             }
             self.observe_log_byte(byte[0]);
@@ -431,23 +431,28 @@ impl Pipes<'_> {
         while !self.stop.load(Ordering::Relaxed) {
             match child.try_wait() {
                 Ok(Some(status)) => return status.success(),
-                Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(5)),
+                Ok(None) if !budget.is_zero() => {
+                    let interval = budget.min(Duration::from_millis(5));
+                    let begin = Instant::now();
+                    thread::sleep(interval);
+                    budget = budget.saturating_sub(begin.elapsed().min(interval));
+                }
                 _ => break,
             }
         }
         false
     }
 
-    fn path_packet(&mut self, opcode: u8, path: &[u8], deadline: Instant) -> io::Result<()> {
+    fn path_packet(&mut self, opcode: u8, path: &[u8], budget: &mut Duration) -> io::Result<()> {
         let length = u32::try_from(path.len()).map_err(|_| io::ErrorKind::InvalidInput)?;
-        self.write_all(&packet(opcode, length), deadline)?;
-        self.write_all(path, deadline)
+        self.write_all(&packet(opcode, length), budget)?;
+        self.write_all(path, budget)
     }
 
-    fn read_frame(&mut self, deadline: Instant) -> io::Result<Frame> {
-        self.find_marker(&[0xfe], deadline)?;
+    fn read_frame(&mut self, budget: &mut Duration) -> io::Result<Frame> {
+        self.find_marker(&[0xfe], budget)?;
         let mut header = [0; 5];
-        self.read_exact(&mut header, deadline)?;
+        self.read_exact(&mut header, budget)?;
         let width = u32::from(u16::from_be_bytes([header[0], header[1]]));
         let height = u32::from(u16::from_be_bytes([header[2], header[3]]));
         if (width, height, header[4]) != (WIDTH, HEIGHT, 0) {
@@ -460,7 +465,7 @@ impl Pipes<'_> {
             ));
         }
         let mut rgb = vec![0; FRAME_BYTES];
-        self.read_exact(&mut rgb, deadline)?;
+        self.read_exact(&mut rgb, budget)?;
         Ok(Frame { rgb })
     }
 }
@@ -468,7 +473,7 @@ impl Pipes<'_> {
 fn pipe_io(
     fd: RawFd,
     events: libc::c_short,
-    deadline: Instant,
+    budget: &mut Duration,
     stop: &AtomicBool,
     mut operation: impl FnMut() -> io::Result<usize>,
 ) -> io::Result<usize> {
@@ -479,25 +484,30 @@ fn pipe_io(
                 "emulator stopped",
             ));
         }
-        let remaining = deadline.saturating_duration_since(Instant::now());
-        if remaining.is_zero() {
-            return Err(io::Error::new(
-                io::ErrorKind::TimedOut,
-                "FreeJ2ME pipe timed out",
-            ));
-        }
         match operation() {
             Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
             Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                if budget.is_zero() {
+                    return Err(io::Error::new(
+                        io::ErrorKind::TimedOut,
+                        "FreeJ2ME pipe timed out",
+                    ));
+                }
                 let mut descriptor = libc::pollfd {
                     fd,
                     events,
                     revents: 0,
                 };
-                let wait = remaining.min(CHECK_INTERVAL).as_millis().max(1) as libc::c_int;
+                let interval = (*budget).min(CHECK_INTERVAL);
+                let wait = interval.as_millis().max(1) as libc::c_int;
+                let begin = Instant::now();
+                // Launcher may stop the entire app group during this poll. Charge only
+                // the requested wait slice if the process resumes well after it ended.
                 // SAFETY: poll sees one initialized descriptor for the duration of this call.
-                if unsafe { libc::poll(&mut descriptor, 1, wait) } == -1 {
-                    let error = io::Error::last_os_error();
+                let result = unsafe { libc::poll(&mut descriptor, 1, wait) };
+                let error = (result == -1).then(io::Error::last_os_error);
+                *budget = budget.saturating_sub(begin.elapsed().min(interval));
+                if let Some(error) = error {
                     if error.kind() != io::ErrorKind::Interrupted {
                         return Err(error);
                     }
@@ -520,30 +530,29 @@ fn run_session(
     events: &SyncSender<Event>,
     midlet_path: &[u8],
 ) -> io::Result<()> {
-    let deadline = Instant::now() + START_TIMEOUT;
-    pipes.find_marker(b"+READY\n", deadline)?;
-    pipes.path_packet(0x0b, b"./", deadline)?;
-    pipes.path_packet(0x0a, midlet_path, deadline)?;
+    let mut budget = START_TIMEOUT;
+    pipes.find_marker(b"+READY\n", &mut budget)?;
+    pipes.path_packet(0x0b, b"./", &mut budget)?;
+    pipes.path_packet(0x0a, midlet_path, &mut budget)?;
     publish(events, Event::Ready)?;
 
     let mut first_frame = true;
     while !pipes.stop.load(Ordering::Relaxed) {
         match controls.recv_timeout(CHECK_INTERVAL) {
             Ok(Control::Tap(key)) => {
-                let deadline = Instant::now() + INPUT_TIMEOUT;
-                pipes.write_all(&packet(1, key), deadline)?;
+                let mut budget = INPUT_TIMEOUT;
+                pipes.write_all(&packet(1, key), &mut budget)?;
                 thread::sleep(TAP_DURATION);
-                pipes.write_all(&packet(0, key), deadline)?;
+                pipes.write_all(&packet(0, key), &mut budget)?;
             }
             Ok(Control::Frame) => {
-                let timeout = if first_frame {
+                let mut budget = if first_frame {
                     FIRST_FRAME_TIMEOUT
                 } else {
                     FRAME_TIMEOUT
                 };
-                let deadline = Instant::now() + timeout;
-                pipes.write_all(&packet(0x0f, 0), deadline)?;
-                let frame = pipes.read_frame(deadline)?;
+                pipes.write_all(&packet(0x0f, 0), &mut budget)?;
+                let frame = pipes.read_frame(&mut budget)?;
                 publish(events, Event::Frame(frame))?;
                 first_frame = false;
             }

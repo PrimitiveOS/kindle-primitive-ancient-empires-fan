@@ -10,7 +10,7 @@ checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
 name = "ae2-kindle"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "ae2-runtime",
  "ae2-view",
@@ -19,7 +19,7 @@ dependencies = [
 
 [[package]]
 name = "ae2-reference"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "ae2-runtime",
  "sha2",
@@ -27,7 +27,7 @@ dependencies = [
 
 [[package]]
 name = "ae2-runtime"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "libc",
  "sha2",
@@ -35,7 +35,7 @@ dependencies = [
 
 [[package]]
 name = "ae2-view"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "ae2-runtime",
  "primitive-app",

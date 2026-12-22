@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.2
+
+- Keep a pending emulator frame alive through a temporary Launcher process-group freeze.
+- Add a separate Java ME probe for soft keys, clean exit, and record-store persistence before device playtesting.
+
 ## 0.1.1
 
 - Keep numbered guest-frame captures so a single test session can record several checkpoints.

@@ -2,12 +2,16 @@ use ae2_runtime::{verify_reference_midlet, Event, Key, Runtime, HEIGHT, WIDTH};
 use std::fs;
 use std::io;
 use std::os::unix::fs::PermissionsExt;
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
+use std::process::{Child, Command};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
 static NEXT_DIR: AtomicU64 = AtomicU64::new(0);
+const FROZEN_GROUP_FIXTURE: &str = "AE2_TRANSPORT_FROZEN_GROUP_FIXTURE";
+const FREEZE_DURATION: Duration = Duration::from_secs(6);
 const FIXTURE: &str = r#"#!/bin/sh
 set -eu
 test "$1" = '-Djava.awt.headless=true'
@@ -42,6 +46,13 @@ while :; do
             ;;
         15)
             printf 'frame\n' >> input.log
+            if test -f stall-frame; then
+                exec sleep 300
+            fi
+            if test -f hold-frame; then
+                : > frame-blocked
+                while test -f hold-frame; do sleep 0.02; done
+            fi
             if test -f bad-frame; then
                 printf '\376\000\357\001\100\000'
             else
@@ -86,7 +97,11 @@ impl Drop for TestDirectory {
 }
 
 fn next_event(runtime: &Runtime) -> Event {
-    let deadline = Instant::now() + Duration::from_secs(3);
+    next_event_with_timeout(runtime, Duration::from_secs(3))
+}
+
+fn next_event_with_timeout(runtime: &Runtime, timeout: Duration) -> Event {
+    let deadline = Instant::now() + timeout;
     while Instant::now() < deadline {
         if let Some(event) = runtime.try_event() {
             return event;
@@ -101,6 +116,29 @@ fn load_fixture(directory: &TestDirectory) -> (Runtime, PathBuf) {
     let runtime = Runtime::start(&java, &emulator, &workspace, &midlet).unwrap();
     assert_eq!(next_event(&runtime), Event::Ready);
     (runtime, workspace)
+}
+
+struct TestProcessGroup(Child);
+
+impl TestProcessGroup {
+    fn signal(&self, signal: libc::c_int) -> io::Result<()> {
+        let group = libc::pid_t::try_from(self.0.id()).unwrap();
+        // SAFETY: Command::process_group(0) isolated this child and its fixture processes.
+        // Its unreaped PID is the specific group ID, so the signal cannot reach this test runner.
+        if unsafe { libc::kill(-group, signal) } == -1 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+}
+
+impl Drop for TestProcessGroup {
+    fn drop(&mut self) {
+        if matches!(self.0.try_wait(), Ok(None)) {
+            let _ = self.signal(libc::SIGKILL);
+            let _ = self.0.wait();
+        }
+    }
 }
 
 #[test]
@@ -143,6 +181,79 @@ fn rejects_invalid_frame_geometry_and_reports_a_terminal_fault() {
         runtime.tap(Key::Up).unwrap_err().kind(),
         io::ErrorKind::BrokenPipe
     );
+}
+
+#[test]
+fn an_in_flight_frame_survives_freezing_the_app_and_emulator() {
+    if let Some(path) = std::env::var_os(FROZEN_GROUP_FIXTURE) {
+        let directory = TestDirectory(path.into());
+        let (runtime, workspace) = load_fixture(&directory);
+        runtime.request_frame().unwrap();
+        assert!(matches!(next_event(&runtime), Event::Frame(_)));
+        fs::write(workspace.join("hold-frame"), []).unwrap();
+        runtime.request_frame().unwrap();
+        let event = next_event_with_timeout(&runtime, FREEZE_DURATION + Duration::from_secs(3));
+        assert!(matches!(event, Event::Frame(_)), "{event:?}");
+        runtime.tap(Key::Up).unwrap();
+        runtime.request_frame().unwrap();
+        assert!(matches!(next_event(&runtime), Event::Frame(_)));
+        assert_eq!(
+            fs::read_to_string(workspace.join("input.log")).unwrap(),
+            "frame\nframe\n1 273\n0 273\nframe\n"
+        );
+        return;
+    }
+
+    let directory = TestDirectory::new();
+    let mut child = TestProcessGroup(
+        Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "an_in_flight_frame_survives_freezing_the_app_and_emulator",
+            ])
+            .env(FROZEN_GROUP_FIXTURE, &directory.0)
+            .process_group(0)
+            .spawn()
+            .unwrap(),
+    );
+    let workspace = directory.0.join("workspace with spaces");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !workspace.join("frame-blocked").is_file() {
+        assert!(child.0.try_wait().unwrap().is_none());
+        assert!(
+            Instant::now() < deadline,
+            "fixture never started its second frame"
+        );
+        thread::sleep(Duration::from_millis(5));
+    }
+    child.signal(libc::SIGSTOP).unwrap();
+    thread::sleep(FREEZE_DURATION);
+    fs::remove_file(workspace.join("hold-frame")).unwrap();
+    child.signal(libc::SIGCONT).unwrap();
+
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        if let Some(status) = child.0.try_wait().unwrap() {
+            assert!(status.success(), "resumed fixture exited with {status}");
+            break;
+        }
+        assert!(Instant::now() < deadline, "resumed fixture did not finish");
+        thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn a_running_emulator_that_never_sends_its_next_frame_times_out() {
+    let directory = TestDirectory::new();
+    let (runtime, workspace) = load_fixture(&directory);
+    runtime.request_frame().unwrap();
+    assert!(matches!(next_event(&runtime), Event::Frame(_)));
+    fs::write(workspace.join("stall-frame"), []).unwrap();
+    runtime.request_frame().unwrap();
+    let Event::Fault(message) = next_event_with_timeout(&runtime, Duration::from_secs(8)) else {
+        panic!("expected a terminal fault");
+    };
+    assert!(message.contains("FreeJ2ME pipe timed out"));
 }
 
 #[test]

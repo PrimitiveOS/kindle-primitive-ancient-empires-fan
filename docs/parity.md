@@ -63,6 +63,36 @@ runtime/jre/bin/java -Djava.awt.headless=true -Duser.home="$PWD/state" \
 
 Record the emitted platform, font metrics, and raster checksum. The host probe compiled as Java 8 and produced identical checksums across two macOS runs. Treat a different checksum on Kindle as a diagnostic and compare the actual MIDlet frames before drawing conclusions about game parity.
 
+### Neutral MIDlet preflight
+
+The source-only probe in `tests/runtime-probe/` runs through the same Rust transport and FreeJ2ME frontend. It checks a 240 × 320 guest frame, distinct left and right soft-key releases, a confirm-triggered RMS write, a clean exit, and the restored record after relaunch. The original game continues to use its own JAR and save directory.
+
+Build the probe JAR and run the ignored integration test on the host. Use the pinned frontend built by `scripts/build-freej2me.sh`.
+
+```sh
+mkdir -p local/runtime-probe
+sh tests/runtime-probe/build.sh local/runtime/freej2me-lr.jar local/runtime-probe/runtime-probe.jar
+AE2_TEST_JAVA="${JAVA_HOME:+$JAVA_HOME/bin/}java" \
+AE2_TEST_FREEJ2ME="$PWD/local/runtime/freej2me-lr.jar" \
+AE2_TEST_PROBE_JAR="$PWD/local/runtime-probe/runtime-probe.jar" \
+cargo test --locked -p ae2-runtime --test midlet_probe -- --ignored --nocapture
+```
+
+To exercise the same preflight on Kindle, cross-build `cargo zigbuild --release --locked -p ae2-runtime --test midlet_probe --target armv7-unknown-linux-musleabihf`. Copy the ARM executable from `target/armv7-unknown-linux-musleabihf/release/deps/midlet_probe-*` as `ancient-empires-fan/probe/ae2-midlet-probe`, and copy the probe JAR beside it. Run from Kindle storage with the app closed.
+
+```sh
+cd /mnt/us/ancient-empires-fan
+mkdir -p state
+TMPDIR="$PWD/state" AE2_TEST_JAVA="$PWD/runtime/jre/bin/java" \
+AE2_TEST_FREEJ2ME="$PWD/runtime/freej2me-lr.jar" \
+AE2_TEST_PROBE_JAR="$PWD/probe/runtime-probe.jar" \
+./probe/ae2-midlet-probe --ignored --nocapture
+```
+
+The neutral probe passed through pinned FreeJ2ME on both macOS OpenJDK 17.0.21.1 and Azul Zulu 8u514-b01. The ARMHF run remains pending.
+
+During the physical lifecycle check, record whether Primitive Launcher was resident. Its system screens freeze and resume the app group. Supervisor-managed wake can restart this entry, so check save and resume separately on that path. [Launcher redraw and wake contract](../../docs/contracts.md#11-under-primitive-launcher-the-system-layer)
+
 ## Validation matrix
 
 | Case | Repeatable exercise | Pass condition and evidence |
@@ -86,8 +116,10 @@ Mark each case as passed, failed, or pending. A parity claim requires passing th
 | Save and reopen | Used the original **Save Game** action and slot 1, stopped the JVM, relaunched the Rust driver over the same workspace, and used **Load Game**. Slot 1 showed `Temple Raiders`, turn 3. The map reopened with the same visible positions and 60 gold. The RMS save SHA-256 stayed `065e74ed632144bd3a9febc953c80f7b66ff9c0cb9322c8b9d6e37e91e0fb16f`. |
 | Desktop frame comparison | The independent FreeJ2ME smoke driver and the Rust driver showed the same title view and gameplay checkpoints. Independently timed RGB captures differed by 78 selected-icon pixels on the title screen, 209 pixels after the first move, and 1,275 pixels after ending the turn. Exact RGB comparison still needs aligned animation phases. Captures are in the local `local/desktop-evidence/` directory. |
 | Build inputs | FreeJ2ME `eb4ac87e9a0b212ba701691eb67ee4892b2b1173`, built JAR SHA-256 `43e80ea5be578278508c44b5d2bf30ea3fe6d1682fbd343bfe427611afd9f886`. Primitive Tools `67db0b5cb7d9affc36b72734dbd977f301abb8a2`. Shared packager `ac89b54e0f3248318babba26b3af838e0e918d2d`. |
-| Adapter ZIP | `primitive-ancient-empires-fan-0.1.1-armhf.zip`, SHA-256 `dd0843719ec5cd03ffd8c16eba36737a5e4c30fe7dd20a72e54a7a331f35dac4`, verified manifest and static ARMv7 hard-float executable. The earlier `0.1.0` ZIP remains available for update testing. |
-| Store fixture | Installed the real `0.1.0` package, rejected a corrupted `0.1.1`, installed the verified `0.1.1`, and removed it. User-supplied game, runtime, save and capture placeholders and a separate document remained present. A fresh `0.1.1` install and removal also passed. |
+| Adapter ZIP | `primitive-ancient-empires-fan-0.1.2-armhf.zip`, SHA-256 `58b578511a99d340a09f2e61d80a64b13c679c721132fb80e360005dbb633bac`, verified manifest and static ARMv7 hard-float executable. |
+| Store fixture | Installed `0.1.1`, rejected a corrupted `0.1.2`, installed the verified `0.1.2`, and removed it. User-supplied game, runtime, save and capture placeholders and a separate document remained present. A fresh `0.1.2` install and removal also passed. |
+| Runtime interruption | A six-second stop of an isolated app and emulator process group expired the old frame deadline. The `0.1.2` runtime completed the pending frame after resume and accepted subsequent input. A separate running-but-stalled emulator still timed out. This host test covers the pipe behavior. Physical Launcher overlays, sleep, and wake remain pending. |
+| Neutral probe | The live FreeJ2ME fixture passed with Java 8 and Java 17 on desktop. Its statically linked ARMHF test runner and Java ME JAR are staged separately under `local/kindle-inputs/ancient-empires-fan/probe/`. |
 | JVM candidate | Checked the Azul Zulu 8u514 archive against the vendor hash. Its included `jre/bin/java` is hard-float ARM ELF32 with `/lib/ld-linux-armhf.so.3` as its interpreter. |
 | Hardware | Physical Oasis 3 was unavailable for the test session. Device behavior and paired frame checks are pending. |
 
@@ -119,3 +151,9 @@ Both runs loaded `Temple Raiders`, slot 2, turn 5, with 120 gold. The local RMS 
 | Raw RGB comparison | The 12 frames in run A matched each other, as did the 8 frames in run B. The closest cross-run pair differed at 933 of 76,800 pixels within `(37, 168)`–`(129, 259)`, including the visible health difference. |
 
 The files under `local/desktop-evidence/combat/run-a/` and `run-b/` retain both outcomes. On Kindle, replay from the same save and compare the action, combatants, outcome state, and raw frames. Record any health variation against the observed desktop outcomes before interpreting a raster mismatch.
+
+### Java 8 desktop comparison
+
+Azul Zulu CA 8u514-b01 for macOS ARM64 ran the exact original MIDlet, loaded the same Temple Raiders slot, and reached the targeting HUD. Its archive SHA-256 was `1731820c55382fdf2cc49e99b90817b98035e3936f8a785670263820e0ea3fa3`. This JVM matches the update family of the staged ARMHF runtime. [Azul macOS package record](https://api.azul.com/metadata/v1/zulu/packages/2bd688b7-a66d-435c-ae37-5b4f117732c6)
+
+The turn-5 save-slot PPM matched the JDK 17 capture byte for byte. The closest of eight map samples differed from the JDK 17 frame at 192 of 76,800 pixels. The closest targeting pair differed at 131 pixels around the selected unit, with the HUD and both attack ranges identical. This Java 8 run ended after targeting and preserved the saved-state SHA-256. Raw captures are in `local/desktop-evidence/zulu8/`.

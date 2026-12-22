@@ -14,10 +14,10 @@ mkdir -p build
 stage=$(mktemp -d build/armhf-stage.XXXXXX)
 sh scripts/stage.sh armhf "$stage"
 python3 -I ../doannt-kindle-build/scripts/package.py \
-  --id primitive-ancient-empires-fan --dir ancient-empires-fan --version 0.1.1 \
+  --id primitive-ancient-empires-fan --dir ancient-empires-fan --version 0.1.2 \
   --arch armhf --firmware-min 5.18.2 --stage "$stage" \
   --license LICENSE --install INSTALL.md --out dist
-(cd dist && shasum -a 256 -c primitive-ancient-empires-fan-0.1.1-armhf.zip.sha256)
+(cd dist && shasum -a 256 -c primitive-ancient-empires-fan-0.1.2-armhf.zip.sha256)
 ```
 
 ## Prepare the game and runtime
