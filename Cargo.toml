@@ -1,6 +1,14 @@
 [workspace]
 resolver = "2"
 members = [
+    "crates/ae1-core",
+    "crates/ae1-render",
+    "crates/ae1-desktop",
+    "crates/ae1-native",
+    "crates/ae2-core",
+    "crates/ae2-render",
+    "crates/ae2-desktop",
+    "crates/ae2-native",
     "crates/ae2-runtime",
     "crates/ae2-view",
     "crates/ae2-reference",
@@ -8,17 +16,26 @@ members = [
 ]
 
 [workspace.package]
-version = "0.1.2"
+version = "0.2.4"
 edition = "2021"
 license = "PolyForm-Noncommercial-1.0.0"
 
 [workspace.dependencies]
+ae1-core = { path = "crates/ae1-core" }
+ae1-render = { path = "crates/ae1-render" }
+ae2-core = { path = "crates/ae2-core" }
 ae2-runtime = { path = "crates/ae2-runtime" }
 ae2-view = { path = "crates/ae2-view" }
 primitive-app = { path = "../doannt-kindle-tools/crates/primitive-app" }
 primitive-ui = { path = "../doannt-kindle-tools/crates/primitive-ui" }
+primitive-sound = { path = "../doannt-kindle-tools/crates/primitive-sound" }
+kl-core = { path = "../doannt-kindle-tools/crates/kl-core" }
 libc = "0.2"
 sha2 = "0.11"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+png = "0.17"
+ae2-render = { path = "crates/ae2-render" }
 
 [profile.release]
 lto = true

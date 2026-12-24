@@ -1,0 +1,12 @@
+[package]
+name = "ae1-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Rules, CPU player and missions of the Ancient Empires web and Android edition, ported to Rust"
+
+[dependencies]
+ae2-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true

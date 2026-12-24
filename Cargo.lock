@@ -9,8 +9,66 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
+name = "ae1-core"
+version = "0.2.4"
+dependencies = [
+ "ae2-core",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "ae1-desktop"
+version = "0.2.4"
+dependencies = [
+ "ae1-core",
+ "ae1-render",
+ "primitive-app",
+ "primitive-ui",
+]
+
+[[package]]
+name = "ae1-native"
+version = "0.2.4"
+dependencies = [
+ "ae1-render",
+ "primitive-app",
+]
+
+[[package]]
+name = "ae1-render"
+version = "0.2.4"
+dependencies = [
+ "ae1-core",
+ "ae2-core",
+ "ae2-render",
+ "primitive-app",
+ "primitive-ui",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "ae2-core"
+version = "0.2.4"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "ae2-desktop"
+version = "0.2.4"
+dependencies = [
+ "ae2-core",
+ "ae2-render",
+ "primitive-app",
+ "primitive-ui",
+]
+
+[[package]]
 name = "ae2-kindle"
-version = "0.1.2"
+version = "0.2.4"
 dependencies = [
  "ae2-runtime",
  "ae2-view",
@@ -18,16 +76,38 @@ dependencies = [
 ]
 
 [[package]]
+name = "ae2-native"
+version = "0.2.4"
+dependencies = [
+ "ae2-render",
+ "primitive-app",
+]
+
+[[package]]
 name = "ae2-reference"
-version = "0.1.2"
+version = "0.2.4"
 dependencies = [
  "ae2-runtime",
  "sha2",
 ]
 
 [[package]]
+name = "ae2-render"
+version = "0.2.4"
+dependencies = [
+ "ae2-core",
+ "kl-core",
+ "png",
+ "primitive-app",
+ "primitive-sound",
+ "primitive-ui",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "ae2-runtime"
-version = "0.1.2"
+version = "0.2.4"
 dependencies = [
  "libc",
  "sha2",
@@ -35,7 +115,7 @@ dependencies = [
 
 [[package]]
 name = "ae2-view"
-version = "0.1.2"
+version = "0.2.4"
 dependencies = [
  "ae2-runtime",
  "primitive-app",
@@ -794,6 +874,13 @@ version = "0.1.0"
 
 [[package]]
 name = "primitive-quick"
+version = "0.1.0"
+dependencies = [
+ "libc",
+]
+
+[[package]]
+name = "primitive-sound"
 version = "0.1.0"
 dependencies = [
  "libc",

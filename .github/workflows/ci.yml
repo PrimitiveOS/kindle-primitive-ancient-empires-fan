@@ -1,0 +1,26 @@
+name: CI
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+env:
+  TOOLS_REF: 2eada7dfcc4e3fef080ab712b8d9f53a46a184d2
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Check out the native app kit
+        uses: actions/checkout@v5
+        with:
+          repository: PrimitiveOS/kindle-primtitive-tools
+          ref: ${{ env.TOOLS_REF }}
+          path: .tools-source
+          persist-credentials: false
+      - name: Make the app kit available as a sibling folder
+        run: ln -sT "$GITHUB_WORKSPACE/.tools-source" "$GITHUB_WORKSPACE/../doannt-kindle-tools"
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --workspace --locked

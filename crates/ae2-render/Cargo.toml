@@ -1,0 +1,17 @@
+[package]
+name = "ae2-render"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Touch interface for the Rust port of Ancient Empires II on PrimitiveOS"
+
+[dependencies]
+ae2-core.workspace = true
+primitive-app.workspace = true
+primitive-ui.workspace = true
+primitive-sound.workspace = true
+kl-core.workspace = true
+png.workspace = true
+serde.workspace = true
+serde_json.workspace = true

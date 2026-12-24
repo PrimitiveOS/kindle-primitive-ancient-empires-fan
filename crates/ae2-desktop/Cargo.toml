@@ -1,0 +1,13 @@
+[package]
+name = "ae2-desktop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Runs the Ancient Empires II port on a computer and writes screenshots"
+
+[dependencies]
+ae2-core.workspace = true
+ae2-render.workspace = true
+primitive-app.workspace = true
+primitive-ui.workspace = true
