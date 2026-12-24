@@ -4,7 +4,9 @@ Run the existing 240 × 320 Java ME release as a MIDlet. Rust handles the Kindle
 
 ## Runtime evaluation
 
-Evaluate an existing runtime with a reusable offscreen frame and input interface. FreeJ2ME is one candidate. Its desktop AWT front end can provide a host baseline and its Libretro front end can provide a protocol for frame and input exchange. Both need a Java runtime. The ARMHF Kindle needs compatibility evidence for the JVM, native libraries, and frame transport on the actual firmware. A successful Java build or desktop launch alone leaves Kindle support unverified. [FreeJ2ME build and usage](https://github.com/hex007/freej2me#readme) · [Kindle device notes](../../.agents/skills/kindle-device/SKILL.md)
+The first desktop check used FreeJ2ME’s Libretro Java frontend in a headless JVM. That frontend supports keypad and RGB frame exchange over its standard input and output. A Rust adapter can use that exchange directly. The ARMHF Kindle still needs compatibility evidence for the JVM, native libraries, and frame transport on the actual firmware. [Desktop runtime check](parity.md#first-desktop-runtime-check) · [Pinned FreeJ2ME frontend](https://github.com/hex007/freej2me/blob/eb4ac87e9a0b212ba701691eb67ee4892b2b1173/src/org/recompile/freej2me/Libretro.java) · [Kindle device notes](../../.agents/skills/kindle-device/SKILL.md)
+
+Keep one frame request in flight and read complete responses outside the app’s UI loop. Bound startup and response waits. Store test frames before display conversion. Stage the selected JAR under an ASCII filename in the runtime working directory because this frontend decodes path packets one byte at a time. Keep the profile, native resolution, and frame rate explicit so they can be held constant across the desktop and Kindle runs.
 
 | Layer | Proposed responsibility |
 | --- | --- |
@@ -25,7 +27,7 @@ Compare guest frames before requesting panel updates to avoid refreshing stable 
 
 Use an app-local directory, provisionally `/mnt/us/ancient-empires-fan/`, for user inputs, runtime configuration, and Java ME record stores. Treat the selected MIDlet as read-only and keep saves in a separate runtime-owned directory under the module folder. Check missing files and unsupported runtime binaries before starting the child. Show an actionable failure through the launcher and preserve the prior save when launch fails.
 
-Use the existing Launcher entry and app kit where its lifecycle can supervise the runtime. Verify that closing the entry stops the child and that the child stops writing while USB owns user storage. Include `# Wake: redraw` after the app-level redraw path has been verified. Exercise sleep and wake both on the title screen and in a saved game session. [Launcher and package contracts](../../docs/contracts.md)
+Use the existing Launcher entry and app kit where its lifecycle can supervise the runtime. Verify that closing the entry stops the child. Include `# Wake: redraw` after verifying redraw and the Java child’s response to the Launcher’s process-group signal. The emulator writes record stores directly. Enable live USB handoff after verifying how the child stops writes or how app-local snapshots are committed through the kit’s lease. Exercise sleep and wake both on the title screen and in a saved game session. [Launcher and package contracts](../../docs/contracts.md)
 
 ## Packaging
 

@@ -1,0 +1,10 @@
+[package]
+name = "ae2-view"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+ae2-runtime = { path = "../ae2-runtime" }
+primitive-app.workspace = true
+primitive-ui.workspace = true

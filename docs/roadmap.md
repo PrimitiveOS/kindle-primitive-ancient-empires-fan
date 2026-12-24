@@ -1,8 +1,8 @@
 # Ancient Empires fan project roadmap
 
-Start with the public source inventory and establish a desktop reference for the original Ancient Empires II MIDlet. Compare that baseline with a general-purpose Java ME runtime on Kindle before implementing the Rust launcher. Kindle Oasis 3 on ARMHF is the first device candidate. Each later stage records a concrete outcome before advancing. [Requirements](requirements.md)
+Start with the public source inventory and establish a desktop reference for the original Ancient Empires II MIDlet. Use that baseline to verify the Rust launcher and the same Java ME runtime on Kindle. Kindle Oasis 3 on ARMHF is the first device candidate. [Requirements](requirements.md)
 
-The current work covers M0 and identification of the reference JAR. Runtime execution remains pending. [Upstream inventory](sources.md)
+The original MIDlet runs on desktop through the Rust adapter, and the local package has passed its Store fixture. Device execution and the 1:1 comparison remain pending. [Upstream inventory](sources.md) · [Test evidence](parity.md)
 
 | Milestone | Work to complete | Pass condition |
 | --- | --- | --- |

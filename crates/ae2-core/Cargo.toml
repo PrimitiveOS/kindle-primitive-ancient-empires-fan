@@ -1,0 +1,11 @@
+[package]
+name = "ae2-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Rules, CPU player and save data of the Ancient Empires II web and Android edition, ported to Rust"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true

@@ -1,0 +1,119 @@
+# Build both games on a v* tag and publish one release with a Store package for each.
+# The shared kindle-primitive-build workflow packages one app per release, so this repo
+# runs the same steps for its two apps and uses that repo's package.py.
+name: Release
+on:
+  push:
+    tags: ["v*"]
+env:
+  TOOLS_REF: 2eada7dfcc4e3fef080ab712b8d9f53a46a184d2
+  BUILD_REF: ac89b54e0f3248318babba26b3af838e0e918d2d
+  WEB_REF: c2babc9e682458e546a70dad4ac796898c7c88a6
+  APKS_REF: 5b03dda2ba3fbc6eef5c208690c9b6ae87d82c0b
+  FIRMWARE_MIN: "5.16.3"
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Check out the packager
+        uses: actions/checkout@v5
+        with:
+          repository: PrimitiveOS/kindle-primitive-build
+          ref: ${{ env.BUILD_REF }}
+          path: .build
+          persist-credentials: false
+      - name: Check out the native app kit
+        uses: actions/checkout@v5
+        with:
+          repository: PrimitiveOS/kindle-primtitive-tools
+          ref: ${{ env.TOOLS_REF }}
+          path: .tools-source
+          persist-credentials: false
+      - name: Make the app kit available as a sibling folder
+        run: ln -sT "$GITHUB_WORKSPACE/.tools-source" "$GITHUB_WORKSPACE/../doannt-kindle-tools"
+      - name: Check out the web edition's game files
+        uses: actions/checkout@v5
+        with:
+          repository: ancient-empires/Android-web-backup
+          ref: ${{ env.WEB_REF }}
+          path: upstream/Android-web-backup
+          sparse-checkout: |
+            docs/AE1/www
+            docs/AE2/www
+            LICENSE
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Check out the Android releases (tile icons)
+        uses: actions/checkout@v5
+        with:
+          repository: ancient-empires/games-download
+          ref: ${{ env.APKS_REF }}
+          path: upstream/games-download
+          sparse-checkout: |
+            Android/Ancient Empires_v1.1.6_apkpure.com.apk
+            Android/Ancient Empire Strike Back_v1.9.5_apkpure.com.apk
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python3 -m pip install jsonschema==4.26.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install ffmpeg (the second game's sounds)
+        run: sudo apt-get update -q && sudo apt-get install -y -q ffmpeg
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: armv7-unknown-linux-musleabihf
+      - uses: Swatinem/rust-cache@v2
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-zigbuild@0.24.1
+      - name: Check the release tag
+        run: |
+          for crate in ae1-native ae2-native; do
+            version=$(cargo metadata --locked --no-deps --format-version 1 | jq -er --arg crate "$crate" '
+              [.packages[] | select(.name == $crate) | .version] | if length == 1 then .[0] else error("expected one crate") end')
+            test "$GITHUB_REF" = "refs/tags/v$version" || { echo "Tag must be v$version ($crate)"; exit 1; }
+          done
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - name: Test
+        run: cargo test --workspace --locked
+      - name: Build both games
+        run: cargo zigbuild --release --locked -p ae1-native -p ae2-native --target armv7-unknown-linux-musleabihf
+      - name: Stage and package each game
+        env:
+          PACKAGE_SCAN_PATTERNS: ${{ secrets.package-scan-patterns || vars.PACKAGE_SCAN_PATTERNS }}
+        run: |
+          export AE_WEB=upstream/Android-web-backup AE_APKS=upstream/games-download/Android
+          while read -r game id dir; do
+            stage="$RUNNER_TEMP/stage-$game"
+            sh scripts/stage-port.sh "$game" armhf "$stage" < /dev/null
+            python3 -I .build/scripts/package.py --id "$id" --dir "$dir" --version "$VERSION" \
+              --arch armhf --stage "$stage" --firmware-min "$FIRMWARE_MIN" \
+              --license LICENSE --install docs/install.md --out dist
+          done <<'EOF'
+          ae1 primitive-ancient-empires ancient-empires-1
+          ae2 primitive-ancient-empires-ii ancient-empires-fan
+          EOF
+          ls -l dist
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          awk -v v="## $VERSION" '$0 == v {on = 1; next} /^## / && on {exit} on' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          test -s "$RUNNER_TEMP/notes.md" || { echo "CHANGELOG.md has no ## $VERSION entry"; exit 1; }
+          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "Ancient Empires $VERSION" \
+            --notes-file "$RUNNER_TEMP/notes.md"

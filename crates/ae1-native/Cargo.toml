@@ -1,0 +1,11 @@
+[package]
+name = "ae1-native"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Kindle entry point for the Rust port of Ancient Empires"
+
+[dependencies]
+ae1-render.workspace = true
+primitive-app.workspace = true
