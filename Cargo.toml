@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
 members = [
+    "crates/ae-pack",
     "crates/ae1-core",
     "crates/ae1-render",
     "crates/ae1-desktop",
@@ -16,11 +17,12 @@ members = [
 ]
 
 [workspace.package]
-version = "0.2.4"
+version = "0.2.5"
 edition = "2021"
 license = "PolyForm-Noncommercial-1.0.0"
 
 [workspace.dependencies]
+ae-pack = { path = "crates/ae-pack" }
 ae1-core = { path = "crates/ae1-core" }
 ae1-render = { path = "crates/ae1-render" }
 ae2-core = { path = "crates/ae2-core" }

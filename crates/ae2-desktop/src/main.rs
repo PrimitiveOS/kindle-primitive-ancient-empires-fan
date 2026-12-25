@@ -555,6 +555,11 @@ impl Sim {
 
     /// Let the CPU play until a person is to move, with a sleep and wake in the middle.
     fn cpu_turns(&mut self, sleep_once: &mut bool) {
+        // The CPU's music started with its turn. The CPU plays here in no time, and the person's
+        // music would replace it before the logging player ran; on the Kindle the turn takes seconds.
+        if std::env::var_os("PRIMITIVE_SOUND_PLAYER").is_some() {
+            std::thread::sleep(Duration::from_millis(100));
+        }
         let start = Instant::now();
         while self.in_battle() && start.elapsed() < Duration::from_secs(120) {
             if let Some(p) = self.view().popups.front().cloned().filter(|p| !matches!(p, Popup::Turn { earn: None, .. })) {
@@ -724,12 +729,16 @@ fn main() -> Result<(), String> {
     let out = PathBuf::from(args.next().unwrap_or_else(|| "build/previews".into()));
     fs::create_dir_all(&out).map_err(|e| e.to_string())?;
 
-    // a fresh app folder per run: links to the game files, empty settings and saves
+    // a fresh app folder per run: the game files, empty settings and saves
     let app = std::env::temp_dir().join(format!("ae2-desktop-{}", std::process::id()));
     fs::create_dir_all(&app).map_err(|e| e.to_string())?;
-    for name in ["www", "data"] {
-        let target = fs::canonicalize(source.join(name)).map_err(|e| format!("{name}: {e}"))?;
-        std::os::unix::fs::symlink(target, app.join(name)).map_err(|e| e.to_string())?;
+    // the game files in one archive, as the package installs them: a staged game.tar as it is,
+    // or packed here from www/ and data/
+    if source.join("game.tar").is_file() {
+        fs::copy(source.join("game.tar"), app.join("game.tar")).map_err(|e| format!("game.tar: {e}"))?;
+    } else {
+        let (www, data) = (source.join("www"), source.join("data"));
+        ae_pack::write(&app.join("game.tar"), &[("www", &www), ("data", &data)]).map_err(|e| format!("game.tar: {e}"))?;
     }
     // sounds (WAV, made by scripts/kindle-bundle.sh) play through a fake player that only logs them
     let sound_log = app.join("sound.log");

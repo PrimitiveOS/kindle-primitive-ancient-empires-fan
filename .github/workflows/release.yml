@@ -93,11 +93,13 @@ jobs:
         run: cargo test --workspace --locked
       - name: Build both games
         run: cargo zigbuild --release --locked -p ae1-native -p ae2-native --target armv7-unknown-linux-musleabihf
+      - name: Build the game file packer
+        run: cargo build --release --locked -p ae-pack
       - name: Stage and package each game
         env:
           PACKAGE_SCAN_PATTERNS: ${{ secrets.package-scan-patterns || vars.PACKAGE_SCAN_PATTERNS }}
         run: |
-          export AE_WEB=upstream/Android-web-backup AE_APKS=upstream/games-download/Android
+          export AE_WEB=upstream/Android-web-backup AE_APKS=upstream/games-download/Android AE_PACK="$PWD/target/release/ae-pack"
           while read -r game id dir; do
             stage="$RUNNER_TEMP/stage-$game"
             sh scripts/stage-port.sh "$game" armhf "$stage" < /dev/null

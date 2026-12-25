@@ -1,0 +1,11 @@
+[package]
+name = "ae-pack"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "One-file archive of the game files, read in place by both Ancient Empires ports"
+
+[[bin]]
+name = "ae-pack"
+path = "src/main.rs"

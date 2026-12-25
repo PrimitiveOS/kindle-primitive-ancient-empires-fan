@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.5
+
+- Both games install from Store in seconds. The game files (the web edition's art and maps and the data exported from them) now come as one file, `game.tar`, which the game reads in place, so a package holds a handful of files instead of 146 (first game) or 1211 (second game); the second game took over 20 minutes to install, because Store records and moves each file on its own. An update from 0.2.4 removes the old `www/` and `data/` folders and keeps settings, progress, saves and user maps.
+- The web edition's licence is installed beside the game files as `LICENSE-game-files`.
+
 ## 0.2.4
 
 - First Store release: Ancient Empires (`primitive-ancient-empires`) and Ancient Empires II (`primitive-ancient-empires-ii`) install from Store as two apps, each with the web edition's game files and its own icon. Settings, progress, saves and user maps are kept across updates.

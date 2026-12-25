@@ -6,11 +6,14 @@
 #
 # Build the game first: cargo zigbuild --release -p ae1-native (or ae2-native) --target <the arch's target>.
 # The stage gets, under the game's folder: the binary, the tile icon made from the Android
-# release's own launcher icon (scripts/apk-icon.py), the web edition's files (www/, with their
-# licence), the data exported from them (data/) and, for the second game, its sounds as WAV
-# (sounds/); and the Launcher entry under documents/. The game files come from the upstream
+# release's own launcher icon (scripts/apk-icon.py), game.tar with the web edition's files
+# (www/) and the data exported from them (data/), the web edition's licence beside it
+# (LICENSE-game-files) and, for the second game, its sounds as WAV (sounds/); and the Launcher
+# entry under documents/. game.tar is one file the game reads in place (crates/ae-pack), so the
+# Store installs a handful of files instead of a thousand. The game files come from the upstream
 # checkouts: AE_WEB (default upstream/Android-web-backup) and AE_APKS (default
-# upstream/games-download/Android). Needs Python 3, Node, rsync, and afconvert (macOS) or ffmpeg.
+# upstream/games-download/Android). AE_PACK is the ae-pack command (default: built and run by
+# cargo). Needs Python 3, Node, rsync, and afconvert (macOS) or ffmpeg.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -46,6 +49,11 @@ case "$game" in
 esac
 
 built=${AE_BIN:-$target_dir/$target/release/$crate}
+if [ -n "${AE_PACK:-}" ]; then
+    pack() { "$AE_PACK" "$@"; }
+else
+    pack() { cargo run --locked --release -q -p ae-pack -- "$@"; }
+fi
 [ -x "$built" ] || { echo "Build $built before staging." >&2; exit 1; }
 for f in "$www" "$apk" "$web/LICENSE"; do
     [ -e "$f" ] || { echo "missing $f" >&2; exit 1; }
@@ -56,12 +64,17 @@ install -d "$app/bin" "$stage/documents"
 install -m 755 "$built" "$app/bin/$dir-kindle"
 install -m 755 "deploy/$entry" "$stage/documents/$entry"
 python3 -I scripts/apk-icon.py "$apk" "$app/icon.png" >/dev/null
-# the web edition, without the favicons and manifests the games do not read
-rsync -a --delete --exclude 'favicon*' --exclude 'apple-touch-icon.png' --exclude 'site.webmanifest' \
-    --exclude 'web-app-manifest-*' "$www/" "$app/www/"
-install -m 644 "$web/LICENSE" "$app/www/LICENSE"
-rm -rf "$app/data"
-node "$exporter" "$www" "$app/data" >/dev/null
+# the web edition, without the favicons and manifests the games do not read, and the exported
+# data, gathered in a scratch folder and packed into game.tar
+files=$(mktemp -d "${TMPDIR:-/tmp}/ae-files.XXXXXX")
+trap 'rm -rf "$files"' EXIT
+rsync -a --exclude 'favicon*' --exclude 'apple-touch-icon.png' --exclude 'site.webmanifest' \
+    --exclude 'web-app-manifest-*' "$www/" "$files/www/"
+install -m 644 "$web/LICENSE" "$files/www/LICENSE"
+node "$exporter" "$www" "$files/data" >/dev/null
+rm -rf "$app/www" "$app/data"
+pack "$app/game.tar" "www=$files/www" "data=$files/data" >/dev/null
+install -m 644 "$web/LICENSE" "$app/LICENSE-game-files"
 
 if [ "$game" = ae2 ]; then
     # the music and clicks as 16-bit mono WAV at 22 050 Hz, which the Kindle's player reads

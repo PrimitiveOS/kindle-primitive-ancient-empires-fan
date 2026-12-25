@@ -7,7 +7,7 @@ A noncommercial fan project. It ports the Android (web) editions of **Ancient Em
 | | Ancient Empires | Ancient Empires II |
 |---|---|---|
 | Store id | `primitive-ancient-empires` | `primitive-ancient-empires-ii` |
-| Version | 0.2.4 | 0.2.4 |
+| Version | 0.2.5 | 0.2.5 |
 | Tested on | Kindle Oasis 3, firmware 5.18.2 | Kindle Oasis 3, firmware 5.18.2 |
 
 [Install](docs/install.md) · [Changelog](CHANGELOG.md) · [Port design and checks](docs/rust-port.md)
@@ -54,9 +54,9 @@ git clone https://github.com/ancient-empires/games-download upstream/games-downl
 cargo test --workspace --locked
 ```
 
-The game files are not kept in this repository. `scripts/stage-port.sh ae1|ae2` stages a game as it is installed: the binary, the tile icon made from the Android release's own icon, the web edition's files, the data exported from them by `scripts/js-reference/` (Node), and the second game's sounds as WAV. The release workflow builds both Store packages with the same script; `scripts/kindle-bundle.sh` makes one install bundle of both games for a Kindle over SSH.
+The game files are not kept in this repository. `scripts/stage-port.sh ae1|ae2` stages a game as it is installed: the binary, the tile icon made from the Android release's own icon, `game.tar` with the web edition's files and the data exported from them by `scripts/js-reference/` (Node), packed by `crates/ae-pack` into one file the game reads in place, and the second game's sounds as WAV. The release workflow builds both Store packages with the same script; `scripts/kindle-bundle.sh` makes one install bundle of both games for a Kindle over SSH.
 
-The desktop drivers play each game by touch through the app kit's lifecycle, check the pressed feedback of every control, and write screenshots. An app folder for them holds `www/` and `data/`:
+The desktop drivers play each game by touch through the app kit's lifecycle, check the pressed feedback of every control, and write screenshots. They take an app folder with `www/` and `data/`, which they pack into `game.tar` for each run, or a staged folder with `game.tar`:
 
 ```sh
 mkdir -p build/ae2app
@@ -69,7 +69,7 @@ cargo run --release -p ae2-desktop -- build/ae2app build/previews
 
 ## Game files and licences
 
-The Rust ports are under the [PolyForm Noncommercial licence](LICENSE). The game files the packages carry (art, maps, texts, music and sounds) come from the Android web edition as published in [ancient-empires/Android-web-backup](https://github.com/ancient-empires/Android-web-backup), which states the GNU GPL 3.0; each package installs that licence beside them (`www/LICENSE`). The tile icons are made from the Android releases in [ancient-empires/games-download](https://github.com/ancient-empires/games-download). Ancient Empires and its characters belong to their original makers; this project is not affiliated with them.
+The Rust ports are under the [PolyForm Noncommercial licence](LICENSE). The game files the packages carry (art, maps, texts, music and sounds) come from the Android web edition as published in [ancient-empires/Android-web-backup](https://github.com/ancient-empires/Android-web-backup), which states the GNU GPL 3.0; each package installs that licence beside them (`LICENSE-game-files`). The tile icons are made from the Android releases in [ancient-empires/games-download](https://github.com/ancient-empires/games-download). Ancient Empires and its characters belong to their original makers; this project is not affiliated with them.
 
 ## Earlier Java ME adapter
 
