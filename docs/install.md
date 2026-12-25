@@ -9,7 +9,7 @@ Each package installs one game:
 | Ancient Empires | `primitive-ancient-empires` | `ancient-empires-1/` | `documents/AncientEmpires1Rust.sh` |
 | Ancient Empires II | `primitive-ancient-empires-ii` | `ancient-empires-fan/` | `documents/AncientEmpiresRust.sh` |
 
-The folder holds the game (`bin/`), its tile icon, the game files of the Android web edition (`www/`, with their licence in `www/LICENSE`), the maps and texts exported from them (`data/`), and, for the second game, its music and sounds (`sounds/`). Settings, campaign progress, saved games and the second game's own maps are kept beside them (`settings.json`, `progress.json`, `saves/`, `usermaps/`); an update or a reinstall leaves them in place.
+The folder holds the game (`bin/`), its tile icon, the game files of the Android web edition and the maps and texts exported from them in one archive the game reads in place (`game.tar`, with the web edition's licence beside it in `LICENSE-game-files`), and, for the second game, its music and sounds (`sounds/`). Settings, campaign progress, saved games and the second game's own maps are kept beside them (`settings.json`, `progress.json`, `saves/`, `usermaps/`); an update or a reinstall leaves them in place.
 
 The second game plays its music through Bluetooth headphones connected in Launcher. Nothing plays without headphones.
 
@@ -21,4 +21,4 @@ Close the game if it is open, then connect the Kindle over USB. Extract the pack
 
 Uninstall the game in Store or in Launcher's **Settings › Apps › Installed apps**: it removes the installed files and keeps your settings, progress, saves and maps in the folder. To remove it by hand, delete its library entry and its folder; deleting the folder also deletes its saves.
 
-The [project licence](LICENSE) covers the Rust ports. The game files in `www/` are the Android web edition's, under their own licence (`www/LICENSE`).
+The [project licence](LICENSE) covers the Rust ports. The game files in `game.tar` are the Android web edition's, under their own licence (`LICENSE-game-files`).

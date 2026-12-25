@@ -400,9 +400,13 @@ fn main() -> Result<(), String> {
     fs::create_dir_all(&out).map_err(|e| e.to_string())?;
     let app = std::env::temp_dir().join(format!("ae1-desktop-{}", std::process::id()));
     fs::create_dir_all(&app).map_err(|e| e.to_string())?;
-    for name in ["www", "data"] {
-        let target = fs::canonicalize(source.join(name)).map_err(|e| format!("{name}: {e}"))?;
-        std::os::unix::fs::symlink(target, app.join(name)).map_err(|e| e.to_string())?;
+    // the game files in one archive, as the package installs them: a staged game.tar as it is,
+    // or packed here from www/ and data/
+    if source.join("game.tar").is_file() {
+        fs::copy(source.join("game.tar"), app.join("game.tar")).map_err(|e| format!("game.tar: {e}"))?;
+    } else {
+        let (www, data) = (source.join("www"), source.join("data"));
+        ae_pack::write(&app.join("game.tar"), &[("www", &www), ("data", &data)]).map_err(|e| format!("game.tar: {e}"))?;
     }
     let fonts = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../doannt-kindle-launcher/assets/fonts");
     let canvas = Canvas::new(WIDTH, HEIGHT, &font_paths(&fonts))?;

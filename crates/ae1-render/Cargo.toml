@@ -7,6 +7,7 @@ publish = false
 description = "Touch interface for the Rust port of Ancient Empires on PrimitiveOS"
 
 [dependencies]
+ae-pack.workspace = true
 ae1-core.workspace = true
 ae2-core.workspace = true
 ae2-render.workspace = true

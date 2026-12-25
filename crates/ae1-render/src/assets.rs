@@ -1,6 +1,7 @@
 //! Art and data of the first game, read from the app folder.
 //!
-//! `www/` is the web edition's folder; `data/` holds what
+//! Both come in the app folder's `game.tar` (see the `ae-pack` crate) and are read from it in
+//! place. `www/` is the web edition's folder; `data/` holds what
 //! `scripts/js-reference/ae1-export.mjs` exported (maps, language tables and the
 //! terrain tiles, which the original keeps inside a script). The art is
 //! 24-pixel squares drawn three times larger, so it is reduced back to 24
@@ -8,14 +9,15 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::rc::Rc;
 
 use ae1_core::battle::Color;
 use ae1_core::{BuildingKind, MapDef, Terrain, UnitKind};
 use ae2_core::data::Color as TeamColor;
 pub use ae2_render::assets::Sprite;
-use ae2_render::assets::{decode, shade_team, Rgba};
+use ae2_render::assets::{data_json, decode_bytes, open_game_files, shade_team, www_picture, Rgba};
+use ae_pack::Pack;
 use serde_json::Value;
 
 pub const BASE: u32 = 24;
@@ -51,8 +53,7 @@ fn frames(img: &Rgba, h: u32) -> Frames {
 }
 
 pub struct Assets {
-    pub www: PathBuf,
-    pub data: PathBuf,
+    pack: Pack,
     units: HashMap<(UnitKind, Color), Sprite>,
     farm: Option<Frames>,
     castle: Option<Frames>,
@@ -70,26 +71,20 @@ pub struct Assets {
 
 impl Assets {
     pub fn load(dir: &Path) -> Result<Assets, String> {
-        let www = dir.join("www");
-        let data = dir.join("data");
-        if !www.join("img").is_dir() {
-            return Err("Copy the web edition's www folder into the app folder.".into());
-        }
-        if !data.join("maps.json").is_file() {
-            return Err("Add the exported game data (data/maps.json) to the app folder.".into());
-        }
-        let read_json = |p: PathBuf| -> Result<Value, String> {
-            let text = std::fs::read_to_string(&p).map_err(|e| format!("{}: {e}", p.display()))?;
-            serde_json::from_str(&text).map_err(|e| format!("{}: {e}", p.display()))
-        };
-        let maps_index = read_json(data.join("maps.json"))?.as_array().cloned().unwrap_or_default();
+        let pack = open_game_files(dir, "www/img/unit/grave.png")?;
+        let maps_index = data_json(&pack, "maps.json")?.as_array().cloned().unwrap_or_default();
         let mut tables = HashMap::new();
         for code in ["en", "ru"] {
-            if let Ok(t) = read_json(data.join(format!("lang/{code}.json"))) {
+            if let Ok(t) = data_json(&pack, &format!("lang/{code}.json")) {
                 tables.insert(code.to_string(), t);
             }
         }
-        let img = |p: &str| decode(&www.join(p)).ok().map(|r| r.reduce(3));
+        let img = |p: &str| www_picture(&pack, p).ok().map(|r| r.reduce(3));
+        // The terrain tiles were exported from a script into data/tiles/.
+        let tile = |p: String| -> Result<Rgba, String> {
+            let name = format!("data/{p}");
+            decode_bytes(&pack.read(&name).map_err(|e| e.to_string())?, &name)
+        };
 
         let mut units = HashMap::new();
         for kind in UnitKind::ALL {
@@ -106,13 +101,13 @@ impl Assets {
 
         let mut tiles = HashMap::new();
         for t in Terrain::ALL {
-            if let Ok(r) = decode(&data.join(format!("tiles/{}.png", t.name()))) {
+            if let Ok(r) = tile(format!("tiles/{}.png", t.name())) {
                 tiles.insert(t, r.reduce(3).sprite());
             }
         }
         let mut angles = HashMap::new();
         for n in [1u8, 2, 3, 4, 6, 7, 8, 9] {
-            if let Ok(r) = decode(&data.join(format!("tiles/angle-{n}.png"))) {
+            if let Ok(r) = tile(format!("tiles/angle-{n}.png")) {
                 angles.insert(n, r.reduce(3).sprite());
             }
         }
@@ -146,8 +141,7 @@ impl Assets {
             maps: RefCell::new(HashMap::new()),
             pictures: RefCell::new(HashMap::new()),
             terrain: RefCell::new(HashMap::new()),
-            www,
-            data,
+            pack,
         })
     }
 
@@ -196,7 +190,7 @@ impl Assets {
         if let Some(p) = self.pictures.borrow().get(&key) {
             return p.clone();
         }
-        let loaded = decode(&self.www.join(path)).ok().map(|r| Rc::new(r.reduce(factor).sprite()));
+        let loaded = www_picture(&self.pack, path).ok().map(|r| Rc::new(r.reduce(factor).sprite()));
         self.pictures.borrow_mut().insert(key, loaded.clone());
         loaded
     }
@@ -205,7 +199,12 @@ impl Assets {
         if let Some(m) = self.maps.borrow().get(key) {
             return m.clone();
         }
-        let loaded = MapDef::load(&self.data.join("maps").join(format!("{key}.json"))).ok().map(Rc::new);
+        let loaded = self
+            .pack
+            .read_to_string(&format!("data/maps/{key}.json"))
+            .ok()
+            .and_then(|text| serde_json::from_str::<MapDef>(&text).ok())
+            .map(Rc::new);
         self.maps.borrow_mut().insert(key.to_string(), loaded.clone());
         loaded
     }

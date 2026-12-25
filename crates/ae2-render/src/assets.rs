@@ -1,8 +1,9 @@
 //! Game art and data read from the app folder.
 //!
-//! The app ships no game art. The player copies the web edition's `www` folder
-//! (images and map pictures) and the JSON exported from it into the app folder;
-//! everything is turned into grey levels with transparency here. The original
+//! The web edition's `www` folder (images and map pictures) and the JSON exported
+//! from it (`data`) come in one archive, `game.tar` in the app folder (see the
+//! `ae-pack` crate), and are read from it in place. Everything is turned into grey
+//! levels with transparency here. The original
 //! art is 24-pixel squares scaled up 4 or 8 times, so it is reduced back to
 //! 24 pixels and scaled by whole numbers when drawn, which keeps it sharp.
 //!
@@ -12,12 +13,12 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use ae2_core::data::{BuildingType, Color, UnitType};
 use ae2_core::{MapDef, MapType};
+use ae_pack::Pack;
 use serde_json::Value;
 
 /// The size of one map square in the original art.
@@ -38,13 +39,21 @@ pub struct Rgba {
     pub px: Vec<[u8; 4]>,
 }
 
+/// The archive of the game files in the app folder.
+pub const GAME_FILES: &str = "game.tar";
+
 pub fn decode(path: &Path) -> Result<Rgba, String> {
-    let file = File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let mut decoder = png::Decoder::new(file);
+    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    decode_bytes(&bytes, &path.display().to_string())
+}
+
+/// A PNG from memory; `name` is for the error.
+pub fn decode_bytes(bytes: &[u8], name: &str) -> Result<Rgba, String> {
+    let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
     decoder.set_transformations(png::Transformations::normalize_to_color8());
-    let mut reader = decoder.read_info().map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut reader = decoder.read_info().map_err(|e| format!("{name}: {e}"))?;
     let mut buf = vec![0; reader.output_buffer_size()];
-    let info = reader.next_frame(&mut buf).map_err(|e| format!("{}: {e}", path.display()))?;
+    let info = reader.next_frame(&mut buf).map_err(|e| format!("{name}: {e}"))?;
     let (w, h) = (info.width, info.height);
     let n = (w * h) as usize;
     let mut px = Vec::with_capacity(n);
@@ -54,7 +63,7 @@ pub fn decode(path: &Path) -> Result<Rgba, String> {
         png::ColorType::Rgb => px.extend(data.as_chunks::<3>().0.iter().map(|c| [c[0], c[1], c[2], 255])),
         png::ColorType::GrayscaleAlpha => px.extend(data.as_chunks::<2>().0.iter().map(|c| [c[0], c[0], c[0], c[1]])),
         png::ColorType::Grayscale => px.extend(data.iter().map(|&g| [g, g, g, 255])),
-        png::ColorType::Indexed => return Err(format!("{}: palette not expanded", path.display())),
+        png::ColorType::Indexed => return Err(format!("{name}: palette not expanded")),
     }
     Ok(Rgba { w, h, px })
 }
@@ -175,9 +184,36 @@ pub fn shade_team(sprite: &Rgba, blue: &Rgba, red: &Rgba, color: Color) -> Sprit
     s
 }
 
+/// A picture of the web edition (`path` inside `www/`) from the archive.
+pub fn www_picture(pack: &Pack, path: &str) -> Result<Rgba, String> {
+    let name = format!("www/{path}");
+    let bytes = pack.read(&name).map_err(|e| e.to_string())?;
+    decode_bytes(&bytes, &name)
+}
+
+/// A JSON file of the exported data (`path` inside `data/`) from the archive.
+pub fn data_json(pack: &Pack, path: &str) -> Result<Value, String> {
+    let name = format!("data/{path}");
+    let text = pack.read_to_string(&name).map_err(|e| e.to_string())?;
+    serde_json::from_str(&text).map_err(|e| format!("{name}: {e}"))
+}
+
+/// Opens the archive of the game files in the app folder, with a message for the player if it is
+/// missing or is not the game's.
+pub fn open_game_files(dir: &Path, sign: &str) -> Result<Pack, String> {
+    let path = dir.join(GAME_FILES);
+    let pack = Pack::open(&path).map_err(|e| match e.kind() {
+        std::io::ErrorKind::NotFound => format!("The game files ({GAME_FILES}) are missing from the app folder. Install the game again from Store."),
+        _ => format!("The game files ({GAME_FILES}) cannot be read: {e}. Install the game again from Store."),
+    })?;
+    if !pack.contains(sign) || !pack.contains("data/maps.json") {
+        return Err(format!("{GAME_FILES} does not hold this game's files. Install the game again from Store."));
+    }
+    Ok(pack)
+}
+
 pub struct Assets {
-    pub www: PathBuf,
-    pub data: PathBuf,
+    pack: Pack,
     units: HashMap<(UnitType, Color), Sprite>,
     castles: HashMap<Color, Sprite>,
     farms: HashMap<Color, Sprite>,
@@ -254,29 +290,20 @@ pub const ACTION_ICONS: [&str; 5] = ["occupy-building", "fix-building", "open-st
 
 impl Assets {
     /// Load from the app folder: `www/` (the web edition's files) and `data/` (exported JSON).
+    /// Load from the app folder's `game.tar`: `www/` (the web edition's files) and `data/`
+    /// (exported JSON). The player's maps are files in `usermaps/`.
     pub fn load(dir: &Path) -> Result<Assets, String> {
-        let www = dir.join("www");
-        let data = dir.join("data");
-        if !www.join("i").is_dir() {
-            return Err("Copy the web edition's www folder into the app folder.".into());
-        }
-        if !data.join("maps.json").is_file() {
-            return Err("Add the exported game data (data/maps.json) to the app folder.".into());
-        }
-        let read_json = |p: PathBuf| -> Result<Value, String> {
-            let text = std::fs::read_to_string(&p).map_err(|e| format!("{}: {e}", p.display()))?;
-            serde_json::from_str(&text).map_err(|e| format!("{}: {e}", p.display()))
-        };
-        let maps_index = read_json(data.join("maps.json"))?.as_array().cloned().unwrap_or_default();
+        let pack = open_game_files(dir, "www/i/unit/grave.png")?;
+        let maps_index = data_json(&pack, "maps.json")?.as_array().cloned().unwrap_or_default();
         let mut tables = HashMap::new();
         for (code, _) in crate::i18n::LANGUAGES {
-            if let Ok(table) = read_json(data.join(format!("lang/{code}.json"))) {
+            if let Ok(table) = data_json(&pack, &format!("lang/{code}.json")) {
                 tables.insert(code.to_string(), table);
             }
         }
 
         let base = |p: &str, factor: u32, frame_h: Option<u32>| -> Result<Rgba, String> {
-            let img = decode(&www.join(p))?;
+            let img = www_picture(&pack, p)?;
             let img = match frame_h {
                 Some(h) => img.crop_top(h),
                 None => img,
@@ -315,20 +342,20 @@ impl Assets {
 
         let mut digits = HashMap::new();
         for sign in ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "def", "minus", "plus"] {
-            if let Ok(img) = decode(&www.join(format!("i/fonts/numbers-1-{sign}.png"))) {
+            if let Ok(img) = www_picture(&pack, &format!("i/fonts/numbers-1-{sign}.png")) {
                 digits.insert(sign.to_string(), img.sprite());
             }
         }
 
         let mut tiles = HashMap::new();
         for name in crate::tiles::TERRAIN_TYPES {
-            if let Ok(img) = decode(&www.join(format!("i/map/terra/terra/{name}.png"))) {
+            if let Ok(img) = www_picture(&pack, &format!("i/map/terra/terra/{name}.png")) {
                 tiles.insert(name.to_string(), img.sprite());
             }
         }
         for kind in ["road", "water"] {
             for piece in crate::tiles::ANGLE_PIECES {
-                if let Ok(img) = decode(&www.join(format!("i/map/terra/angle/{kind}-{piece}.png"))) {
+                if let Ok(img) = www_picture(&pack, &format!("i/map/terra/angle/{kind}-{piece}.png")) {
                     tiles.insert(format!("a-{kind}-{piece}"), img.sprite());
                 }
             }
@@ -361,17 +388,16 @@ impl Assets {
             well: plain("i/map/building/well.png", 8),
             temple: plain("i/map/building/temple.png", 8),
             grave: plain("i/unit/grave.png", 8),
-            poison: decode(&www.join("i/unit/under-poison.png")).ok().map(|r| r.sprite()),
-            aura: decode(&www.join("i/unit/under-wisp-aura.png")).ok().map(|r| r.sprite()),
-            level_up: decode(&www.join("i/ux/level-up.png")).ok().map(|r| r.reduce(4).sprite()),
+            poison: www_picture(&pack, "i/unit/under-poison.png").ok().map(|r| r.sprite()),
+            aura: www_picture(&pack, "i/unit/under-wisp-aura.png").ok().map(|r| r.sprite()),
+            level_up: www_picture(&pack, "i/ux/level-up.png").ok().map(|r| r.reduce(4).sprite()),
             digits,
             tables,
             language: RefCell::new("en".into()),
             maps_index,
             pictures: RefCell::new(HashMap::new()),
             maps: RefCell::new(HashMap::new()),
-            www,
-            data,
+            pack,
         })
     }
 
@@ -421,7 +447,7 @@ impl Assets {
         if let Some(p) = self.pictures.borrow().get(&key) {
             return p.clone();
         }
-        let loaded = decode(&self.www.join(path)).ok().map(|r| Rc::new(r.reduce(factor).sprite()));
+        let loaded = www_picture(&self.pack, path).ok().map(|r| Rc::new(r.reduce(factor).sprite()));
         self.pictures.borrow_mut().insert(key, loaded.clone());
         loaded
     }
@@ -434,7 +460,7 @@ impl Assets {
         if let Some(p) = self.pictures.borrow().get(&cache) {
             return p.clone();
         }
-        let loaded = decode(&self.www.join(&path)).ok().and_then(|raw| {
+        let loaded = www_picture(&self.pack, &path).ok().and_then(|raw| {
             let target = squares_wide.max(1) as u32 * BASE;
             if raw.w < target {
                 return None;
@@ -551,11 +577,15 @@ impl Assets {
         if let Some(m) = self.maps.borrow().get(key) {
             return m.clone();
         }
-        let path = match key.strip_prefix(USER_MAP_PREFIX) {
-            Some(name) => user_map_file(&self.user_dir, name),
-            None => self.data.join("maps").join(format!("{key}.json")),
-        };
-        let loaded = MapDef::load(&path).ok().map(Rc::new);
+        let loaded = match key.strip_prefix(USER_MAP_PREFIX) {
+            Some(name) => MapDef::load(&user_map_file(&self.user_dir, name)).ok(),
+            None => self
+                .pack
+                .read_to_string(&format!("data/maps/{key}.json"))
+                .ok()
+                .and_then(|text| MapDef::from_json(&text).ok()),
+        }
+        .map(Rc::new);
         self.maps.borrow_mut().insert(key.to_string(), loaded.clone());
         loaded
     }

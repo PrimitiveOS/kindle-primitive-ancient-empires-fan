@@ -7,6 +7,7 @@ publish = false
 description = "Runs the Ancient Empires II port on a computer and writes screenshots"
 
 [dependencies]
+ae-pack.workspace = true
 ae2-core.workspace = true
 ae2-render.workspace = true
 primitive-app.workspace = true

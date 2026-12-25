@@ -6,8 +6,8 @@
 #
 # Needs Node (exports the data) and afconvert (macOS) or ffmpeg (makes the WAV sounds).
 # The bundle holds, for each game, the binary, the Launcher entry, the tile icon
-# made from the release's own launcher icon (scripts/apk-icon.py), the web edition's
-# files (www/), the data exported from them (data/), and the second game's sounds as WAV (sounds/),
+# made from the release's own launcher icon (scripts/apk-icon.py), game.tar with the web
+# edition's files and the data exported from them, and the second game's sounds as WAV (sounds/),
 # staged by scripts/stage-port.sh. Game art, maps and icons come from the copies in upstream/
 # and are never kept in this repository.
 # On the Kindle, install.sh refuses while a game is open, replaces those files by
@@ -58,18 +58,20 @@ fi
 for app in ancient-empires-1 ancient-empires-fan; do
     dest=/mnt/us/$app
     mkdir -p "$dest/bin"
-    for d in www data sounds; do
-        [ -d "$app/$d" ] || continue
-        rm -rf "$dest/$d.new"
-        cp -r "$app/$d" "$dest/$d.new"
-        rm -rf "$dest/$d"
-        mv "$dest/$d.new" "$dest/$d"
-    done
-    for f in "$app"/bin/*; do
+    if [ -d "$app/sounds" ]; then
+        rm -rf "$dest/sounds.new"
+        cp -r "$app/sounds" "$dest/sounds.new"
+        rm -rf "$dest/sounds"
+        mv "$dest/sounds.new" "$dest/sounds"
+    fi
+    for f in "$app"/bin/* "$app"/*; do
+        [ -f "$f" ] || continue
         name=${f#"$app"/}
-        cp "$f" "$dest/$name.new" && chmod 755 "$dest/$name.new" && mv "$dest/$name.new" "$dest/$name"
+        cp "$f" "$dest/$name.new" && mv "$dest/$name.new" "$dest/$name"
     done
-    cp "$app/icon.png" "$dest/icon.png.new" && mv "$dest/icon.png.new" "$dest/icon.png"
+    chmod 755 "$dest"/bin/*
+    # 0.2.4 and older kept the game files as folders; game.tar holds them now
+    rm -rf "$dest/www" "$dest/data"
 done
 for f in documents/*.sh; do
     cp "$f" "/mnt/us/$f.new" && mv "/mnt/us/$f.new" "/mnt/us/$f"
