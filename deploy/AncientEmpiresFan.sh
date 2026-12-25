@@ -5,6 +5,7 @@
 
 app=/mnt/us/ancient-empires-fan/bin/ae2-kindle
 [ -x "$app" ] || exit 1
+export FONTCONFIG_FILE=/mnt/us/ancient-empires-fan/fonts.conf
 if [ -n "${KL_NATIVE_APP_RUN:-}" ]; then
     cp "$app" "$KL_NATIVE_APP_RUN/run" && chmod 755 "$KL_NATIVE_APP_RUN/run" || exit 1
     cd / || exit 1
