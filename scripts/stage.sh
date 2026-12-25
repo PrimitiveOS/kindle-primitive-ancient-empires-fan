@@ -15,4 +15,5 @@ bin=$target_dir/$target/release/ae2-kindle
 
 install -d "$stage/ancient-empires-fan/bin" "$stage/documents"
 install -m 755 "$bin" "$stage/ancient-empires-fan/bin/ae2-kindle"
+install -m 644 deploy/ancient-empires-fonts.conf "$stage/ancient-empires-fan/fonts.conf"
 install -m 755 deploy/AncientEmpiresFan.sh "$stage/documents/AncientEmpiresFan.sh"
